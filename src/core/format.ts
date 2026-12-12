@@ -1,4 +1,10 @@
-const SAVE_HEADER = 'ISAACNGSAVE09R  ';
+// The game bumps the two version digits in the magic on every save format
+// change (ISAACNGSAVE09R -> ISAACNGSAVE10R), so accept any version and let the
+// strict chunk walk below reject a layout we do not understand.
+const SAVE_HEADER_PREFIX = 'ISAACNGSAVE';
+const SAVE_HEADER_SUFFIX = 'R  ';
+const TRAILER_SIZE = 8;
+const MAX_TRAILING_CHUNKS = 8;
 
 export type SaveErrorCode = 'header' | 'truncated' | 'chunk' | 'bestiary';
 
@@ -26,6 +32,15 @@ export interface ParsedSave {
 }
 
 export type Edition = 'repentance-plus' | 'repentance' | 'afterbirth-plus' | 'unknown';
+
+export function isSaveHeader(header: string): boolean {
+  return (
+    header.length === 16 &&
+    header.startsWith(SAVE_HEADER_PREFIX) &&
+    /^\d{2}$/.test(header.slice(11, 13)) &&
+    header.slice(13) === SAVE_HEADER_SUFFIX
+  );
+}
 
 const CHUNK_KINDS: ReadonlyArray<'bool' | 'int'> = ['bool', 'int', 'int', 'bool', 'bool', 'bool', 'bool', 'int', 'int', 'bool'];
 const BESTIARY_SECTION_IDS: readonly number[] = [4, 2, 3, 1];
@@ -68,10 +83,37 @@ class Reader {
   }
 }
 
+// Saves since format 10 append further chunks after the bestiary, each written
+// as id, size, count and then `count` or `size` bytes of payload. Their
+// contents are of no use here, so walk them until the 8 byte trailer is the
+// only thing left. Landing exactly on the trailer is what proves the walk was
+// right; anything else stays an error.
+function findTrailerStart(bytes: Uint8Array, view: DataView, start: number): number | null {
+  const end = bytes.length - TRAILER_SIZE;
+  const walk = (pos: number, depth: number): number | null => {
+    if (depth > MAX_TRAILING_CHUNKS) return null;
+    if (pos === end) return pos;
+    if (pos > end || end - pos < 12) return null;
+    const id = view.getUint32(pos, true);
+    const size = view.getUint32(pos + 4, true);
+    const count = view.getUint32(pos + 8, true);
+    if (id < 12 || count <= 0 || count > 100000 || size <= 0 || size > 400000) return null;
+    for (const dataLength of new Set([count, size])) {
+      const next = pos + 12 + dataLength;
+      if (next <= end) {
+        const found = walk(next, depth + 1);
+        if (found !== null) return found;
+      }
+    }
+    return null;
+  };
+  return walk(start, 0);
+}
+
 export function parseSave(bytes: Uint8Array): ParsedSave {
   if (bytes.length < 16 + 4 + 12 * 11 + 8) throw new SaveFormatError('truncated', 'file too small');
   const header = new TextDecoder('latin1').decode(bytes.subarray(0, 16));
-  if (header !== SAVE_HEADER) throw new SaveFormatError('header', header.replace(/[^\x20-\x7e]/g, '?'));
+  if (!isSaveHeader(header)) throw new SaveFormatError('header', header.replace(/[^\x20-\x7e]/g, '?'));
 
   const r = new Reader(bytes);
   r.pos = 16;
@@ -108,6 +150,13 @@ export function parseSave(bytes: Uint8Array): ParsedSave {
   if (bestiarySizeWritten !== entriesTotal * 4) {
     throw new SaveFormatError('bestiary', `chunk size ${bestiarySizeWritten} vs entries ${entriesTotal}`);
   }
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const trailerStart = findTrailerStart(bytes, view, r.pos);
+  if (trailerStart === null) {
+    throw new SaveFormatError('chunk', `trailing ${bytes.length - r.pos} bytes`);
+  }
+  r.pos = trailerStart;
 
   r.u32();
   r.u32();

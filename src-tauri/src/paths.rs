@@ -4,7 +4,7 @@ use std::time::UNIX_EPOCH;
 
 use serde::Serialize;
 
-use crate::reader::SAVE_HEADER;
+use crate::reader::is_save_header;
 
 const EDITIONS: &[(&str, &str, &str)] = &[
     ("Binding of Isaac Repentance+", "repentancePlus", "Repentance+"),
@@ -65,7 +65,7 @@ pub fn looks_like_save(path: &Path) -> bool {
         return false;
     };
     let mut head = [0u8; 16];
-    file.read_exact(&mut head).is_ok() && &head == SAVE_HEADER
+    file.read_exact(&mut head).is_ok() && is_save_header(&head)
 }
 
 pub fn scan_slots(dir: &Path, prefix: &str) -> Vec<SlotInfo> {
@@ -131,4 +131,44 @@ pub fn discover() -> Vec<SourceInfo> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{looks_like_save, scan_slots};
+    use std::io::Write;
+
+    fn write(path: &std::path::Path, head: &[u8; 16]) {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(head);
+        bytes.resize(16 + 4 + 12 * 11 + 8 + 512, 7);
+        std::fs::File::create(path).unwrap().write_all(&bytes).unwrap();
+    }
+
+    #[test]
+    fn finds_slots_with_the_current_save_format() {
+        let dir = std::env::temp_dir().join(format!("tracker-format-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        write(&dir.join("rep+persistentgamedata1.dat"), b"ISAACNGSAVE10R  ");
+        write(&dir.join("rep+persistentgamedata2.dat"), b"ISAACNG_GSR0169\0");
+
+        let slots = scan_slots(&dir, "rep+");
+        assert_eq!(slots.len(), 2);
+        assert!(slots[0].looks_like_save, "format 10 must be recognised");
+        assert!(!slots[1].looks_like_save, "game state is not a save");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn recognises_a_file_by_header_only() {
+        let dir = std::env::temp_dir().join(format!("tracker-header-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let save = dir.join("rep+persistentgamedata1.dat");
+        let state = dir.join("rep+gamestate1.dat");
+        write(&save, b"ISAACNGSAVE10R  ");
+        write(&state, b"ISAACNG_GSR0169\0");
+        assert!(looks_like_save(&save));
+        assert!(!looks_like_save(&state));
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

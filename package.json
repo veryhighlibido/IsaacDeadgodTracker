@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build && node scripts/store-png.mjs dist",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "check:saves": "node scripts/bundle.mjs test-format.ts test-format && node node_modules/.cache/test-format.cjs"
   },
   "dependencies": {
     "react": "^19.2.8",
