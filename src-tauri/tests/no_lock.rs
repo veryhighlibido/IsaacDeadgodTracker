@@ -9,7 +9,7 @@ use tracker_lib::reader;
 
 fn sample() -> Vec<u8> {
     let mut bytes = Vec::new();
-    bytes.extend_from_slice(reader::SAVE_HEADER);
+    bytes.extend_from_slice(reader::SAVE_HEADER_V09);
     bytes.resize(16 + 4 + 12 * 11 + 8 + 512, 7);
     bytes
 }
@@ -74,7 +74,7 @@ fn reader_never_blocks_deletion() {
     write_atomic(&target, &sample()).unwrap();
 
     let snapshot = reader::snapshot(&target).unwrap();
-    assert_eq!(&snapshot[..16], reader::SAVE_HEADER);
+    assert_eq!(&snapshot[..16], reader::SAVE_HEADER_V09);
     std::fs::remove_file(&target).expect("file must stay deletable after a snapshot");
     std::fs::remove_dir_all(&dir).ok();
 }

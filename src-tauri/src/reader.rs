@@ -4,7 +4,7 @@ use std::path::Path;
 use std::thread::sleep;
 use std::time::Duration;
 
-pub const SAVE_HEADER: &[u8; 16] = b"ISAACNGSAVE09R  ";
+pub const SAVE_HEADER_V09: &[u8; 16] = b"ISAACNGSAVE09R  ";
 
 // The two version digits in the magic change with the save format
 // (ISAACNGSAVE09R -> ISAACNGSAVE10R), so accept any version and let the chunk
@@ -14,6 +14,7 @@ const HEADER_SUFFIX: &[u8; 3] = b"R  ";
 const MIN_SIZE: usize = 16 + 4 + 12 * 11 + 8;
 const MAX_SIZE: u64 = 8 * 1024 * 1024;
 
+/// Recognizes a versioned save header. Layout validation happens in parseSave.
 pub fn is_save_header(head: &[u8]) -> bool {
     head.len() == 16
         && &head[..11] == HEADER_PREFIX
@@ -125,12 +126,12 @@ pub fn fnv1a(bytes: &[u8]) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_save_header, snapshot, ReadError, SAVE_HEADER};
+    use super::{is_save_header, snapshot, ReadError, SAVE_HEADER_V09};
     use std::io::Write;
 
     #[test]
     fn accepts_every_save_format_version() {
-        assert!(is_save_header(SAVE_HEADER));
+        assert!(is_save_header(SAVE_HEADER_V09));
         assert!(is_save_header(b"ISAACNGSAVE10R  "));
         assert!(is_save_header(b"ISAACNGSAVE11R  "));
     }

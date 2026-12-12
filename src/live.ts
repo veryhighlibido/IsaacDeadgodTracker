@@ -88,12 +88,16 @@ function collectEvents(previous: ParsedSave, next: ParsedSave, at: number): Unlo
 
 const seenFrames = new Set<string>();
 
+function clearInvalidSave(parseError: string) {
+  emit({ parsed: null, frame: null, events: [], regression: null, parseError });
+}
+
 function applySave(buffer: ArrayBuffer) {
   let decoded: { frame: SaveFrame; bytes: Uint8Array };
   try {
     decoded = decodeFrame(buffer);
   } catch {
-    emit({ parseError: strings(currentLang()).packetError });
+    clearInvalidSave(strings(currentLang()).packetError);
     return;
   }
   const key = `${decoded.frame.hash}:${decoded.frame.readAt}`;
@@ -119,7 +123,7 @@ function applySave(buffer: ArrayBuffer) {
       error instanceof SaveFormatError
         ? s.formatError(`${error.code}${error.detail ? `: ${error.detail}` : ''}`)
         : s.parseError;
-    emit({ parseError: message });
+    clearInvalidSave(message);
   }
 }
 

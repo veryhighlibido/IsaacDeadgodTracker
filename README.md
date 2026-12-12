@@ -106,6 +106,13 @@ npm run build          # frontend only, into dist/ (the binary embeds it)
 cargo test --manifest-path src-tauri/Cargo.toml   # run npm run build first
 ```
 
+`npm run check:saves` runs synthetic parser tests. To also check real saves,
+run `npm run check:saves -- "<save directory>"` with the path to the folder
+containing your slots. This reads files ending in `persistentgamedata1.dat`,
+`persistentgamedata2.dat` or `persistentgamedata3.dat` without modifying them.
+It ignores run-state files and fails if the folder is unreadable, no slots are
+found, or any slot fails to parse.
+
 `dist/` must exist before the Rust side compiles, because the release binary
 embeds it. `npm run build` also rewrites the PNGs in `dist/` without
 compression (`scripts/store-png.mjs`, pixels stay the same). The binary grows,

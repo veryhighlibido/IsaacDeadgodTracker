@@ -1,6 +1,8 @@
+/// <reference types="node" />
+
 // Regression tests for the save parser, run against the real save files and
 // against synthetic files that mimic the format-10 layout.
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { parseSave, isSaveHeader, SaveFormatError } from '../src/core/format.ts';
@@ -78,17 +80,26 @@ try {
 
 // --- the real save files -------------------------------------------------
 const dir = process.argv[2];
-if (dir && existsSync(dir)) {
-  for (const name of readdirSync(dir).filter((n) => n.endsWith('.dat')).sort()) {
-    const bytes = new Uint8Array(readFileSync(join(dir, name)));
-    if (!isSaveHeader(new TextDecoder('latin1').decode(bytes.subarray(0, 16)))) continue;
+if (dir === undefined) {
+  console.log('Real saves skipped. Pass a directory with npm run check:saves -- <directory>.');
+} else {
+  let names: string[];
+  try {
+    names = readdirSync(dir).filter((name) => /persistentgamedata[1-3]\.dat$/i.test(name)).sort();
+  } catch (error) {
+    console.error(`Cannot read save directory: ${(error as Error).message}`);
+    process.exit(1);
+  }
+  if (!names.length) check(`No persistent saves found in ${dir}`, false);
+  for (const name of names) {
     try {
-      const parsed = parseSave(bytes);
-      check(`parses ${name}`, parsed.save.achievements.length > 0, `${parsed.edition}, ${parsed.save.achievements.length} slots`);
+      const parsed = parseSave(new Uint8Array(readFileSync(join(dir, name))));
+      check(`parses ${name}`, parsed.save.achievements.length > 0, parsed.edition);
     } catch (error) {
       check(`parses ${name}`, false, (error as Error).message);
     }
   }
+  console.log(`Real saves checked: ${names.length}`);
 }
 
 console.log(failed === 0 ? '\nAll parser checks passed.' : `\n${failed} check(s) failed.`);
