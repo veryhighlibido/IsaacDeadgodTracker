@@ -5,8 +5,13 @@ use std::thread::sleep;
 use std::time::Duration;
 
 pub const SAVE_HEADER: &[u8; 16] = b"ISAACNGSAVE09R  ";
+pub const RELEASE_SAVE_HEADER: &[u8; 16] = b"ISAACNGSAVE10R  ";
 const MIN_SIZE: usize = 16 + 4 + 12 * 11 + 8;
 const MAX_SIZE: u64 = 8 * 1024 * 1024;
+
+pub fn is_save_header(bytes: &[u8]) -> bool {
+    bytes == SAVE_HEADER || bytes == RELEASE_SAVE_HEADER
+}
 
 #[derive(Debug)]
 pub enum ReadError {
@@ -65,17 +70,23 @@ fn open_shared(path: &Path) -> std::io::Result<std::fs::File> {
 }
 
 fn read_once(path: &Path) -> Result<Vec<u8>, ReadError> {
-    let mut file = open_shared(path).map_err(ReadError::Io)?;
+    let file = open_shared(path).map_err(ReadError::Io)?;
     let len = file.metadata().map_err(ReadError::Io)?.len();
     if len > MAX_SIZE {
         return Err(ReadError::TooLarge);
     }
     let mut buf = Vec::with_capacity(len as usize + 64);
-    file.read_to_end(&mut buf).map_err(ReadError::Io)?;
+    file.take(MAX_SIZE + 1).read_to_end(&mut buf).map_err(ReadError::Io)?;
+    if buf.len() as u64 > MAX_SIZE {
+        return Err(ReadError::TooLarge);
+    }
+    if buf.len() as u64 != len {
+        return Err(ReadError::Unstable);
+    }
     if buf.len() < MIN_SIZE {
         return Err(ReadError::TooSmall);
     }
-    if &buf[..16] != SAVE_HEADER {
+    if !is_save_header(&buf[..16]) {
         return Err(ReadError::Header);
     }
     Ok(buf)
@@ -95,7 +106,9 @@ pub fn snapshot(path: &Path) -> Result<Vec<u8>, ReadError> {
             }
             Err(e) => last_err = e,
         }
-        sleep(Duration::from_millis(60 + attempt as u64 * 70));
+        if attempt < 7 {
+            sleep(Duration::from_millis(60 + attempt as u64 * 70));
+        }
     }
     Err(last_err)
 }

@@ -1,4 +1,4 @@
-import { decodeMark, MARK_BOSSES, MARK_MATRIX, type MarkBoss } from './core/domain';
+import { decodeMark, MARK_BOSSES, MARK_MATRIX, type MarkBoss, type MarkState } from './core/domain';
 import type { SaveData } from './core/format';
 import { ACHIEVEMENT_BY_ID, ACHIEVEMENTS, CHALLENGES, CHARACTERS, ITEMS } from './data';
 import type { Strings } from './i18n';
@@ -6,7 +6,7 @@ import type { Strings } from './i18n';
 export const DEAD_GOD_ID = 637;
 export const MARK_TOTAL = MARK_MATRIX.length * MARK_BOSSES.length;
 
-export const ACHIEVEMENT_GOAL = 641;
+export const ACHIEVEMENT_GOAL = ACHIEVEMENTS.length;
 
 export const HIDDEN_ITEMS: Array<{ id: number; title: keyof Strings['hiddenItems'] }> = [
   { id: 43, title: 'pill' },
@@ -72,10 +72,9 @@ export interface Progress {
   total: number;
 }
 
-export interface MarkCell {
+export interface MarkCell extends MarkState {
   characterId: number;
   boss: MarkBoss;
-  offline: number;
 }
 
 export interface Derived {
@@ -86,6 +85,8 @@ export interface Derived {
   hiddenItems: Array<{ id: number; title: keyof Strings['hiddenItems']; seen: boolean }>;
   marksHard: Progress;
   marksAny: Progress;
+  onlineMarksHard: Progress;
+  onlineMarksAny: Progress;
   lockedAchievements: number[];
   lockedChallenges: number[];
   counterGoals: Array<CounterGoal & { value: number; unlocked: boolean }>;
@@ -108,8 +109,6 @@ export function derive(save: SaveData): Derived {
     if (achievements[id]) unlocked++;
     else lockedAchievements.push(id);
   }
-  let achievementsDone = 0;
-  for (const achievement of ACHIEVEMENTS) if (achievements[achievement.id]) achievementsDone++;
 
   const lockedChallenges: number[] = [];
   let challengesDone = 0;
@@ -126,26 +125,32 @@ export function derive(save: SaveData): Derived {
   const marks: MarkCell[][] = [];
   let hard = 0;
   let any = 0;
+  let onlineHard = 0;
+  let onlineAny = 0;
   for (let characterId = 0; characterId < MARK_MATRIX.length; characterId++) {
     const row: MarkCell[] = [];
-    for (const boss of MARK_BOSSES) {
-      const index = MARK_MATRIX[characterId][MARK_BOSSES.indexOf(boss)];
+    for (const [bossId, boss] of MARK_BOSSES.entries()) {
+      const index = MARK_MATRIX[characterId][bossId];
       const state = decodeMark(save.counters[index]);
       if (state.offline === 2) hard++;
       if (state.offline > 0) any++;
-      row.push({ characterId, boss, offline: state.offline });
+      if (state.online === 2) onlineHard++;
+      if (state.online > 0) onlineAny++;
+      row.push({ characterId, boss, ...state });
     }
     marks.push(row);
   }
 
   return {
     deadGod: progress(unlocked, total),
-    achievements: progress(achievementsDone, ACHIEVEMENTS.length),
+    achievements: progress(unlocked, total),
     challenges: progress(challengesDone, CHALLENGES.length),
     items: progress(itemsSeen, ITEMS_TOTAL),
     hiddenItems,
     marksHard: progress(hard, MARK_TOTAL),
     marksAny: progress(any, MARK_TOTAL),
+    onlineMarksHard: progress(onlineHard, MARK_TOTAL),
+    onlineMarksAny: progress(onlineAny, MARK_TOTAL),
     lockedAchievements,
     lockedChallenges,
     counterGoals: COUNTER_GOALS.map((goal) => ({

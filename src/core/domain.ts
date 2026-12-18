@@ -19,6 +19,8 @@ export type MarkBoss =
   | 'beast';
 
 export type MarkLevel = 0 | 1 | 2;
+export const MARK_LAYERS = ['offline', 'online'] as const;
+export type MarkLayer = typeof MARK_LAYERS[number];
 
 export interface MarkState {
   offline: MarkLevel;
@@ -44,7 +46,7 @@ const MARK_INDEX_SET = new Set(MARK_MATRIX.flat());
 
 function diffArray(kind: ChangeKind, a: ArrayLike<number>, b: ArrayLike<number>, out: Change[]) {
   const n = Math.max(a.length, b.length);
-  for (let i = 0; i < n; i++) {
+  for (let i = 1; i < n; i++) {
     const before = a[i] ?? 0;
     const after = b[i] ?? 0;
     if (before !== after) out.push({ kind, index: i, before, after });

@@ -33,13 +33,13 @@ function clock(ms: number | null | undefined, locale: string): string {
   return new Date(ms).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
-function Readout({ status, connection, s }: { status: SaveStatus | null; connection: string; s: Strings }) {
+function Readout({ status, connection, s, version }: { status: SaveStatus | null; connection: string; s: Strings; version?: string }) {
   const name = status?.path ? status.path.split(/[\\/]/).pop() : null;
   const fault = status?.errorCode ? (s.errors[status.errorCode] ?? status.error) : null;
   return (
     <div className="readout" title={status?.path ?? undefined}>
       <b>{name ?? s.noFile}</b>
-      {name ? <span>{clock(status?.lastReadAt, s.locale)}</span> : null}
+      {name ? <span>{version && `${version} · `}{clock(status?.lastReadAt, s.locale)}</span> : null}
       {fault ? <span className="fault">{fault}</span> : null}
       {connection !== 'online' ? <span className="fault">{connection === 'connecting' ? s.connecting : s.noService}</span> : null}
     </div>
@@ -128,13 +128,13 @@ export function App() {
   };
 
   const derived = useMemo(() => (live.parsed ? derive(live.parsed.save) : null), [live.parsed]);
-  const needsFile = !live.status?.path;
+  const needsFile = !live.status?.path || (!derived && (live.parseError || live.status.errorCode));
 
   return (
     <div className="app">
       <header className="rail">
         <div className="wordmark">DEADGOD TRACKER</div>
-        <Readout status={live.status} connection={live.connection} s={s} />
+        <Readout status={live.status} connection={live.connection} s={s} version={live.parsed?.version} />
         {derived ? (
           <div className="rail-count" data-done={derived.isDeadGod ? '1' : '0'}>
             <span className="now">{derived.deadGod.done}</span>
@@ -167,7 +167,7 @@ export function App() {
 
         {live.parseError ? <div className="fault-line">{live.parseError}</div> : null}
 
-        {needsFile ? (
+        {tab === 'source' || needsFile ? (
           <Source status={live.status} />
         ) : !derived || !live.parsed ? (
           <Void>{s.reading}</Void>
@@ -176,11 +176,10 @@ export function App() {
             {tab === 'overview' && <Overview live={live} derived={derived} />}
             {tab === 'counters' && <Counters save={live.parsed.save} derived={derived} />}
             {tab === 'achievements' && <Achievements save={live.parsed.save} live={live} />}
-            {tab === 'marks' && <Marks derived={derived} />}
+            {tab === 'marks' && <Marks derived={derived} online={live.parsed.edition === 'repentance-plus'} />}
             {tab === 'challenges' && <Challenges save={live.parsed.save} derived={derived} />}
             {tab === 'items' && <Items save={live.parsed.save} derived={derived} />}
             {tab === 'overlay' && <OverlaySetup port={port} />}
-            {tab === 'source' && <Source status={live.status} />}
           </>
         )}
       </main>

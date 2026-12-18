@@ -3,15 +3,15 @@ import { useMemo } from 'react';
 import { MARK_BOSSES, MARK_MATRIX } from '../core/domain';
 import { ITEM_BY_ID, sprite } from '../data';
 import { useLang, type Strings } from '../i18n';
-import { MARK_IMAGE } from '../labels';
-import type { LiveState } from '../live';
+import { MARK_IMAGE, markLevelWord, markSprite } from '../labels';
+import type { LiveState, UnlockEvent } from '../live';
 import { achievementName, challengeName, characterName, type Derived } from '../model';
 import { Sprite } from '../sprite';
 import { Cell, Cells, Row, Rows, Sheet } from '../ui';
 
 const FRESH_MS = 8000;
 
-function logLine(kind: string, index: number, s: Strings): { name: string; icon?: string; kind?: string } {
+function logLine({ kind, index, level, layer = 'offline' }: UnlockEvent, s: Strings): { name: string; icon?: string; kind?: string } {
   if (kind === 'achievement') return { name: achievementName(index), icon: sprite.achievement(index) };
   if (kind === 'challenge') return { name: challengeName(index), kind: s.kinds.challenge };
   if (kind === 'item') return { name: ITEM_BY_ID.get(index)?.name ?? `#${index}`, icon: sprite.item(index), kind: s.kinds.item };
@@ -21,8 +21,8 @@ function logLine(kind: string, index: number, s: Strings): { name: string; icon?
       const boss = MARK_BOSSES[bossIndex];
       return {
         name: `${characterName(characterId)} · ${MARK_IMAGE[boss]}`,
-        icon: sprite.mark(MARK_IMAGE[boss], 'hard'),
-        kind: s.kinds.mark,
+        icon: sprite.mark(MARK_IMAGE[boss], markSprite(layer, level ?? 1)),
+        kind: `${s.markLayers[layer]} · ${markLevelWord(boss, level === 2 ? 2 : 1, s)}`,
       };
     }
   }
@@ -114,7 +114,7 @@ export function Overview({ live, derived }: { live: LiveState; derived: Derived 
         <Sheet title={s.unlockLog} note={String(live.events.length)}>
           <ul className="log">
             {live.events.slice(0, 40).map((event, index) => {
-              const line = logLine(event.kind, event.index, s);
+              const line = logLine(event, s);
               const isFresh = event.kind === 'achievement' && fresh.has(event.index);
               return (
                 <li key={`${event.kind}-${event.index}-${index}`} className={isFresh ? 'fresh' : undefined}>

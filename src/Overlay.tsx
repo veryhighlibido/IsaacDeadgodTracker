@@ -4,7 +4,7 @@ import type { CSSProperties } from 'react';
 import { MARK_BOSSES } from './core/domain';
 import { sprite } from './data';
 import { currentLang, langFromParams, strings, type Strings } from './i18n';
-import { MARK_IMAGE } from './labels';
+import { MARK_IMAGE, markSprite } from './labels';
 import { useLive } from './live';
 import { achievementName, characterName, derive, type Derived } from './model';
 import { isSecretKey, isTotalKey, normalizeOverlay, parseOverlayParams, type OverlayConfig } from './overlay-config';
@@ -187,6 +187,7 @@ function Score({ derived, s }: { derived: Derived; s: Strings }) {
 }
 
 function MarksBlock({ derived, config }: { derived: Derived; config: OverlayConfig }) {
+  const layer = config.markLayer;
   return (
     <table className="ov-matrix" style={{ '--tile': `${config.size}px` } as CSSProperties}>
       <tbody>
@@ -196,9 +197,9 @@ function MarksBlock({ derived, config }: { derived: Derived; config: OverlayConf
               <Sprite src={sprite.character(characterName(characterId))} alt="" />
             </th>
             {row.map((cell) => (
-              <td key={cell.boss} data-level={cell.offline}>
-                {cell.offline > 0 ? (
-                  <Sprite src={sprite.mark(MARK_IMAGE[cell.boss], cell.offline === 2 ? 'hard' : 'normal')} alt="" />
+              <td key={cell.boss} data-level={cell[layer]}>
+                {cell[layer] > 0 ? (
+                  <Sprite src={sprite.mark(MARK_IMAGE[cell.boss], markSprite(layer, cell[layer]))} alt="" />
                 ) : (
                   <span className="void" />
                 )}
@@ -210,7 +211,7 @@ function MarksBlock({ derived, config }: { derived: Derived; config: OverlayConf
           <th />
           {MARK_BOSSES.map((boss) => (
             <td key={boss}>
-              <Sprite src={sprite.mark(MARK_IMAGE[boss], 'hard')} alt="" />
+              <Sprite src={sprite.mark(MARK_IMAGE[boss], markSprite(layer, 2))} alt="" />
             </td>
           ))}
         </tr>
@@ -302,7 +303,7 @@ export function Overlay() {
   if (!derived) {
     return (
       <div className="overlay" {...look} style={style} ref={setRoot}>
-        <div className="ov-line">{live.connection === 'online' ? s.overlayNoFile : s.noService}</div>
+        <div className="ov-line">{live.connection !== 'online' ? s.noService : live.parseError || live.status?.errorCode ? s.unread : s.overlayNoFile}</div>
       </div>
     );
   }

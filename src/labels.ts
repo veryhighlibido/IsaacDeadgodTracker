@@ -1,4 +1,4 @@
-import type { MarkBoss } from './core/domain';
+import type { MarkBoss, MarkLayer } from './core/domain';
 import type { Strings } from './i18n';
 
 export const MARK_IMAGE: Record<MarkBoss, string> = {
@@ -34,4 +34,9 @@ export const MARK_SHORT: Record<MarkBoss, string> = {
 export function markLevelWord(boss: MarkBoss, level: 1 | 2, s: Strings): string {
   if (boss === 'greed') return level === 2 ? s.markLevel.greedier : s.markLevel.greed;
   return level === 2 ? s.markLevel.hard : s.markLevel.normal;
+}
+
+export function markSprite(layer: MarkLayer, level: number) {
+  if (layer === 'online') return level === 2 ? 'online_hard' : 'online_normal';
+  return level === 2 ? 'hard' : 'normal';
 }

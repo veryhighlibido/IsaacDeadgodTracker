@@ -1,3 +1,4 @@
+import { MARK_LAYERS, type MarkLayer } from './core/domain';
 import { isLang, type Lang, type Strings } from './i18n';
 import { COUNTER_GOALS, OPTIONAL_ACHIEVEMENTS, OPTIONAL_GOALS, WATCHED_ACHIEVEMENTS } from './model';
 
@@ -10,6 +11,7 @@ export type DoneLook = 'check' | 'hide' | 'dim';
 
 export interface OverlayConfig {
   set: OverlaySet;
+  markLayer: MarkLayer;
   size: number;
   columns: number;
   gap: number;
@@ -84,6 +86,7 @@ export const LAYOUT_PRESETS: Record<OverlayLayout, Pick<OverlayConfig, 'caption'
 
 export const DEFAULT_OVERLAY: Omit<OverlayConfig, 'lang'> = {
   set: 'blind',
+  markLayer: 'offline',
   size: 40,
   columns: 0,
   gap: 6,
@@ -183,6 +186,7 @@ export function normalizeOverlay(raw: unknown, lang: Lang): OverlayConfig {
   const migrated = migrate(source);
   return {
     set: pick(source.set, OVERLAY_SETS.map((item) => item.id), d.set),
+    markLayer: pick(source.markLayer, MARK_LAYERS, d.markLayer),
     size: num(source.size, d.size, 16, 160),
     columns: num(source.columns, d.columns, 0, 40, true),
     gap: num(source.gap, d.gap, 0, 40),
@@ -211,6 +215,7 @@ export function parseOverlayParams(search: string, lang: Lang): OverlayConfig {
   return normalizeOverlay(
     {
       set: params.get('set'),
+      markLayer: params.get('marks'),
       size: params.get('size'),
       columns: params.get('cols'),
       gap: params.get('gap'),
@@ -243,6 +248,7 @@ function sameOrder(order: string[]): boolean {
 export function overlayQuery(config: OverlayConfig): string {
   const params = new URLSearchParams();
   params.set('set', config.set);
+  if (config.markLayer === 'online') params.set('marks', config.markLayer);
   params.set('size', String(config.size));
   params.set('cols', String(config.columns));
   params.set('gap', String(config.gap));

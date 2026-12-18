@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { DragEvent } from 'react';
 
 import { API_PARAM } from '../api';
+import { MARK_LAYERS } from '../core/domain';
 import { LANGS, useLang, type Lang, type Strings } from '../i18n';
 import {
   CAPTIONS,
@@ -662,6 +663,15 @@ export function OverlaySetup({ port }: { port: number | null }) {
         </div>
 
         <div className="knobs">
+          {config.set === 'marks' && (
+            <SegKnob
+              title={s.marks}
+              value={config.markLayer}
+              options={MARK_LAYERS}
+              label={(layer) => s.markLayers[layer]}
+              onChange={(markLayer) => patch({ markLayer })}
+            />
+          )}
           <label className="knob">
             <span className="knob-head">
               {s.iconSize} <em data-clean={clean ? '1' : '0'}>{config.size}px</em>

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { SaveFormatError } from './core/format';
 
 export type Lang = 'en' | 'ru';
 
@@ -24,7 +25,10 @@ const en = {
   hide: 'Hide',
   packetError: 'could not read the packet from the service',
   parseError: 'could not parse the save file',
-  formatError: (detail: string) => `this does not look like a Repentance+ save (${detail})`,
+  formatError: (detail: string) => `Invalid save format (${detail})`,
+  checksumError: 'The save checksum does not match. Wait for the game to finish saving or choose another slot.',
+  unsupportedSave: 'Choose a Repentance or Repentance+ save to track progress.',
+  markLayers: { offline: 'Offline', online: 'Online' },
   errors: {
     missing: 'the file is gone',
     io: 'the file cannot be read',
@@ -278,7 +282,10 @@ const ru: Strings = {
   hide: 'Скрыть',
   packetError: 'не удалось разобрать пакет от службы',
   parseError: 'не удалось разобрать файл сохранения',
-  formatError: (detail: string) => `файл не похож на сейв Repentance+ (${detail})`,
+  formatError: (detail: string) => `Неверный формат сохранения (${detail})`,
+  checksumError: 'Контрольная сумма не совпадает. Дождитесь окончания записи или выберите другой слот.',
+  unsupportedSave: 'Для отслеживания прогресса выберите сохранение Repentance или Repentance+.',
+  markLayers: { offline: 'Офлайн', online: 'Онлайн' },
   errors: {
     missing: 'файла нет на месте',
     io: 'файл не читается',
@@ -544,6 +551,11 @@ apply(current);
 
 export function strings(lang: Lang): Strings {
   return DICTS[lang];
+}
+
+export function describeSaveError(error: unknown, s: Strings): string {
+  if (!(error instanceof SaveFormatError)) return s.parseError;
+  return error.code === 'checksum' ? s.checksumError : s.formatError(error.message);
 }
 
 export function setLang(lang: Lang) {

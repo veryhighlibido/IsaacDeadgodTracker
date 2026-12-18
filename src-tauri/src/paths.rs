@@ -4,7 +4,7 @@ use std::time::UNIX_EPOCH;
 
 use serde::Serialize;
 
-use crate::reader::SAVE_HEADER;
+use crate::reader::is_save_header;
 
 const EDITIONS: &[(&str, &str, &str)] = &[
     ("Binding of Isaac Repentance+", "repentancePlus", "Repentance+"),
@@ -65,7 +65,7 @@ pub fn looks_like_save(path: &Path) -> bool {
         return false;
     };
     let mut head = [0u8; 16];
-    file.read_exact(&mut head).is_ok() && &head == SAVE_HEADER
+    file.read_exact(&mut head).is_ok() && is_save_header(&head)
 }
 
 pub fn scan_slots(dir: &Path, prefix: &str) -> Vec<SlotInfo> {

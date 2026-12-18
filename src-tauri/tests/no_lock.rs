@@ -1,11 +1,15 @@
-use std::fs::{File, OpenOptions};
-use std::io::{Read, Write};
+use std::fs::File;
+#[cfg(windows)]
+use std::fs::OpenOptions;
+#[cfg(windows)]
+use std::io::Read;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use tracker_lib::reader;
+use tracker_lib::{paths, reader};
 
 fn sample() -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -15,9 +19,9 @@ fn sample() -> Vec<u8> {
 }
 
 fn temp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("tracker-test-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("tracker-test-{name}-{}-{stamp}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
     dir
 }
 
@@ -36,6 +40,7 @@ fn reader_never_blocks_the_game_from_replacing_the_save() {
     let dir = temp_dir("replace");
     let target = dir.join("persistentgamedata1.dat");
     let mut bytes = sample();
+    bytes[..16].copy_from_slice(reader::RELEASE_SAVE_HEADER);
     write_atomic(&target, &bytes).unwrap();
 
     let stop = Arc::new(AtomicBool::new(false));
@@ -59,11 +64,46 @@ fn reader_never_blocks_the_game_from_replacing_the_save() {
         replaces += 1;
         std::thread::sleep(Duration::from_millis(15));
     }
+    std::thread::sleep(Duration::from_millis(650));
     stop.store(true, Ordering::Relaxed);
     let reads = reader_thread.join().unwrap();
 
     assert!(replaces > 50, "expected many replaces, got {replaces}");
     assert!(reads > 0, "reader never managed to read the file");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn reads_a_slot_upgraded_in_place_and_rejects_unknown_headers() {
+    let dir = temp_dir("upgrade");
+    let target = dir.join("rep+persistentgamedata2.dat");
+    let mut bytes = sample();
+    for header in [reader::SAVE_HEADER, reader::RELEASE_SAVE_HEADER] {
+        bytes[..16].copy_from_slice(header);
+        write_atomic(&target, &bytes).unwrap();
+        assert_eq!(reader::snapshot(&target).unwrap(), bytes);
+    }
+    assert!(!reader::is_save_header(b"ISAACNGSAVE11R  "));
+    assert!(!reader::is_save_header(b"ISAACNGSAVE10R"));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn discovers_both_steam_and_local_slots_with_mixed_formats() {
+    let dir = temp_dir("scan");
+    for prefix in ["rep+", ""] {
+        let headers = [reader::SAVE_HEADER, reader::RELEASE_SAVE_HEADER, b"ISAACNGSAVE11R  "];
+        for (index, header) in headers.into_iter().enumerate() {
+            let target = dir.join(format!("{prefix}persistentgamedata{}.dat", index + 1));
+            let mut bytes = sample();
+            bytes[..16].copy_from_slice(header);
+            write_atomic(&target, &bytes).unwrap();
+        }
+        let slots = paths::scan_slots(&dir, prefix);
+        assert_eq!(slots.len(), 3);
+        assert!(slots[0].looks_like_save && slots[1].looks_like_save);
+        assert!(!slots[2].looks_like_save);
+    }
     std::fs::remove_dir_all(&dir).ok();
 }
 

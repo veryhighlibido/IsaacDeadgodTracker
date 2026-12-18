@@ -1,0 +1,50 @@
+name: Windows tracker
+on:
+  push:
+    branches: [main, 'release/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-fund --no-audit
+      - run: npm test
+      - run: npm run build
+      - run: rustup default stable-x86_64-pc-windows-msvc
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: windows-msvc-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/Cargo.toml', 'src-tauri/tauri.conf.json', 'src/**', 'public/**', 'index.html', 'package-lock.json') }}
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: npm run tauri build -- --no-bundle
+      - name: Verify executable
+        shell: pwsh
+        run: |
+          Copy-Item src-tauri/target/release/isaac-deadgod-tracker.exe IsaacDeadgodTracker.exe
+          $application = Get-Item IsaacDeadgodTracker.exe
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($application.Length -lt 1000000 -or $application.VersionInfo.ProductVersion -notin @($version, "$version.0")) {
+            throw "Unexpected executable version $($application.VersionInfo.ProductVersion) or size $($application.Length)"
+          }
+          Get-FileHash IsaacDeadgodTracker.exe -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@v7
+        with:
+          name: IsaacDeadgodTracker
+          path: IsaacDeadgodTracker.exe
+          if-no-files-found: error
+          retention-days: 7

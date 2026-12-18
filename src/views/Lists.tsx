@@ -54,6 +54,7 @@ export function Achievements({ save, live }: { save: SaveData; live: LiveState }
   const list = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return ACHIEVEMENTS.filter((achievement) => {
+      if (achievement.id >= save.achievements.length) return false;
       const unlocked = save.achievements[achievement.id] === 1;
       if (filter === 'locked' && unlocked) return false;
       if (filter === 'unlocked' && !unlocked) return false;

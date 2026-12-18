@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react';
 
 import { WS_URL, type CloseAction, type SaveStatus } from './api';
-import { countTrue, diffSaves } from './core/domain';
-import { parseSave, SaveFormatError, type ParsedSave } from './core/format';
-import { currentLang, strings } from './i18n';
+import { countTrue, decodeMark, diffSaves, MARK_LAYERS, type MarkLayer, type MarkLevel } from './core/domain';
+import { parseSave, type ParsedSave } from './core/format';
+import { currentLang, describeSaveError, strings } from './i18n';
 
 export type Connection = 'connecting' | 'online' | 'offline';
 
@@ -19,7 +19,8 @@ export interface UnlockEvent {
   kind: 'achievement' | 'challenge' | 'mark' | 'item';
   index: number;
   at: number;
-  label?: string;
+  layer?: MarkLayer;
+  level?: MarkLevel;
 }
 
 export interface Prefs {
@@ -70,23 +71,45 @@ function emit(next: Partial<LiveState>) {
 function decodeFrame(buffer: ArrayBuffer): { frame: SaveFrame; bytes: Uint8Array } {
   const view = new DataView(buffer);
   const headerLength = view.getUint32(0, true);
-  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, headerLength))) as SaveFrame;
+  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, headerLength))) as SaveFrame & { type: string };
+  if (
+    header.type !== 'save' || typeof header.path !== 'string' || typeof header.hash !== 'string' ||
+    !Number.isSafeInteger(header.readAt) || header.size !== buffer.byteLength - 4 - headerLength
+  ) throw new Error('Invalid save frame');
   return { frame: header, bytes: new Uint8Array(buffer, 4 + headerLength) };
 }
 
-function collectEvents(previous: ParsedSave, next: ParsedSave, at: number): UnlockEvent[] {
+export function collectEvents(previous: ParsedSave, next: ParsedSave, at: number): UnlockEvent[] {
   const out: UnlockEvent[] = [];
   for (const change of diffSaves(previous.save, next.save)) {
+    if (change.kind === 'mark') {
+      const before = decodeMark(change.before);
+      const after = decodeMark(change.after);
+      for (const layer of MARK_LAYERS) {
+        if (after[layer] > before[layer]) out.push({ kind: 'mark', index: change.index, at, layer, level: after[layer] });
+      }
+      continue;
+    }
     if (change.after <= change.before) continue;
     if (change.kind === 'achievement') out.push({ kind: 'achievement', index: change.index, at });
     else if (change.kind === 'challenge') out.push({ kind: 'challenge', index: change.index, at });
-    else if (change.kind === 'mark') out.push({ kind: 'mark', index: change.index, at });
     else if (change.kind === 'collectible') out.push({ kind: 'item', index: change.index, at });
   }
   return out;
 }
 
 const seenFrames = new Set<string>();
+
+const EMPTY_SAVE = { parsed: null, frame: null, parseError: null, events: [], regression: null };
+
+function applyStatus(status: SaveStatus) {
+  if (status.path !== (state.status?.path ?? state.frame?.path)) {
+    seenFrames.clear();
+    emit({ ...EMPTY_SAVE, status });
+  } else {
+    emit({ status });
+  }
+}
 
 function applySave(buffer: ArrayBuffer) {
   let decoded: { frame: SaveFrame; bytes: Uint8Array };
@@ -96,12 +119,18 @@ function applySave(buffer: ArrayBuffer) {
     emit({ parseError: strings(currentLang()).packetError });
     return;
   }
-  const key = `${decoded.frame.hash}:${decoded.frame.readAt}`;
+  if (state.status && state.status.path !== decoded.frame.path) return;
+  const key = `${decoded.frame.path}:${decoded.frame.hash}:${decoded.frame.readAt}`;
   if (seenFrames.has(key)) return;
   seenFrames.add(key);
+  if (seenFrames.size > 120) seenFrames.delete(seenFrames.values().next().value!);
   try {
     const parsed = parseSave(decoded.bytes);
-    const sameTarget = state.frame?.path === decoded.frame.path;
+    if (parsed.edition !== 'repentance' && parsed.edition !== 'repentance-plus') {
+      emit({ ...EMPTY_SAVE, parseError: strings(currentLang()).unsupportedSave });
+      return;
+    }
+    const sameTarget = state.frame?.path === decoded.frame.path && state.parsed?.edition === parsed.edition;
     const previous = sameTarget ? state.parsed : null;
     let events = sameTarget ? state.events : [];
     let regression = sameTarget ? state.regression : null;
@@ -114,12 +143,8 @@ function applySave(buffer: ArrayBuffer) {
     }
     emit({ parsed, frame: decoded.frame, parseError: null, events, regression });
   } catch (error) {
-    const s = strings(currentLang());
-    const message =
-      error instanceof SaveFormatError
-        ? s.formatError(`${error.code}${error.detail ? `: ${error.detail}` : ''}`)
-        : s.parseError;
-    emit({ parseError: message });
+    const parseError = describeSaveError(error, strings(currentLang()));
+    emit(state.frame?.path === decoded.frame.path ? { parseError } : { ...EMPTY_SAVE, parseError });
   }
 }
 
@@ -142,7 +167,7 @@ function connect() {
     if (typeof event.data === 'string') {
       try {
         const message = JSON.parse(event.data) as { type: string; status?: SaveStatus } & Partial<Prefs>;
-        if (message.type === 'status' && message.status) emit({ status: message.status });
+        if (message.type === 'status' && message.status) applyStatus(message.status);
         if (message.type === 'prefs') {
           const prefs: Prefs = {
             active: message.active ?? null,
@@ -154,7 +179,7 @@ function connect() {
           for (const listener of prefsListeners) listener(prefs);
         }
       } catch {
-        /* ignore malformed status */
+        emit({ parseError: strings(currentLang()).packetError });
       }
       return;
     }

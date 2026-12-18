@@ -181,7 +181,7 @@ impl Monitor {
         let fs_tx = ev_tx.clone();
         let mut watcher: Option<RecommendedWatcher> = match notify::recommended_watcher(
             move |res: notify::Result<notify::Event>| {
-                if res.is_ok() {
+                if matches!(res, Ok(event) if !event.kind.is_access()) {
                     let _ = fs_tx.send(Ev::Fs);
                 }
             },
@@ -376,6 +376,9 @@ impl Monitor {
                 self.publish_status(status);
             }
             Err(err) => {
+                if matches!(err, crate::reader::ReadError::Io(_) | crate::reader::ReadError::Unstable) {
+                    *last_stat = None;
+                }
                 status.error = Some(err.to_string());
                 status.error_code = Some(err.code().to_string());
                 self.publish_status(status);

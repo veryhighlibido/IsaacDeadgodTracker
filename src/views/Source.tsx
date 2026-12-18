@@ -11,7 +11,7 @@ import {
   type StorageReport,
 } from '../api';
 import { parseSave } from '../core/format';
-import { useLang, type Strings } from '../i18n';
+import { describeSaveError, useLang, type Strings } from '../i18n';
 import { useLive } from '../live';
 import { derive } from '../model';
 import { Meter, SegKnob, Sheet, Void } from '../ui';
@@ -24,6 +24,7 @@ interface SlotSummary {
   total?: number;
   deadGod?: boolean;
   edition?: string;
+  version?: string;
   message?: string;
 }
 
@@ -42,13 +43,14 @@ function useSlotSummary(path: string, version: number, s: Strings): SlotSummary 
       .then((bytes) => {
         if (!alive) return;
         const parsed = parseSave(bytes);
-        if (parsed.save.achievements.length < 638) {
+        if (parsed.edition !== 'repentance' && parsed.edition !== 'repentance-plus') {
           setSummary({ state: 'other', edition: s.editions[parsed.edition] ?? parsed.edition });
           return;
         }
         const derived = derive(parsed.save);
         setSummary({
           state: 'ok',
+          version: parsed.version,
           done: derived.deadGod.done,
           total: derived.deadGod.total,
           deadGod: derived.isDeadGod,
@@ -56,12 +58,12 @@ function useSlotSummary(path: string, version: number, s: Strings): SlotSummary 
       })
       .catch((error: unknown) => {
         if (!alive) return;
-        setSummary({ state: 'error', message: error instanceof Error ? error.message : s.unread });
+        setSummary({ state: 'error', message: error instanceof ApiError ? s.unread : describeSaveError(error, s) });
       });
     return () => {
       alive = false;
     };
-  }, [path, version]);
+  }, [path, version, s]);
   return summary;
 }
 
@@ -96,7 +98,7 @@ function Slot({
           {summary.state === 'other' && summary.edition}
           {summary.state === 'error' && (summary.message ?? s.unread)}
         </div>
-        <div className="slot-meta">{stamp(slot.modified, s.locale)}</div>
+        <div className="slot-meta">{stamp(slot.modified, s.locale)}{summary.version && ` · ${summary.version}`}</div>
       </div>
       <div className="slot-meter">
         {summary.state === 'ok' ? <Meter value={summary.done ?? 0} goal={summary.total ?? 1} /> : null}
